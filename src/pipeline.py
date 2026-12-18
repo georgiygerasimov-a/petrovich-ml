@@ -56,7 +56,7 @@ def load_data(xls_path: str | Path, concepts_csv: str | Path | None = None):
         df[c] = pd.to_numeric(df[c], errors="coerce")
     if concepts_csv is not None and Path(concepts_csv).exists():
         con = pd.read_csv(concepts_csv)
-        df = df.merge(con, on="Key", how="left")
+        df = df.merge(con, on="Key", how="left", validate="one_to_one")
     is_control = df["выборка для финала"].astype(str).str.strip().str.lower().eq("да")
     return df.loc[~is_control].reset_index(drop=True), df.loc[is_control].reset_index(drop=True)
 
@@ -197,7 +197,12 @@ class KnnSimilar:
     def neighbors(self, X, exclude_self: bool = False):
         dist, idx = self.nn_.kneighbors(X)
         if exclude_self:
-            return dist[:, 1:], idx[:, 1:]
+            if X.shape[0] != len(self.y_):
+                raise ValueError("Для исключения себя нужен исходный порядок обучающих строк")
+            # При равных расстояниях строка может быть не первой или не попасть в k+1.
+            keep = idx != np.arange(len(idx))[:, None]
+            keep &= np.cumsum(keep, axis=1) <= self.k
+            return dist[keep].reshape(len(idx), self.k), idx[keep].reshape(len(idx), self.k)
         return dist[:, : self.k], idx[:, : self.k]
 
     def predict(self, X, exclude_self: bool = False):

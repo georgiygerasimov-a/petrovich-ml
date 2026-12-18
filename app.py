@@ -61,7 +61,13 @@ with left:
     if up is not None:
         with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as f:
             f.write(up.getvalue())
-        parsed = parse_docx(Path(f.name))
+        try:
+            parsed = parse_docx(Path(f.name))
+        except Exception:
+            st.error("Не удалось прочитать DOCX. Проверьте файл или вставьте текст.")
+            st.stop()
+        finally:
+            Path(f.name).unlink(missing_ok=True)
         concept_text = parsed.pop("concept_text")
         concept_stats = parsed
         st.success(f"Концепция прочитана: {parsed['concept_words']} слов, таблиц {parsed['concept_tables']}")
@@ -72,20 +78,20 @@ with right:
     teams = st.multiselect("Команды-исполнители *", ch["Команда исполнитель"], default=[lead_team] if lead_team in ch["Команда исполнитель"] else [])
     systems = st.multiselect("Доработываемые информационные системы *", ch["Information System"])
     stream = st.selectbox("Стрим-инициатор", ch["Stream инициатор"])
-    with st.expander("Дополнительно (повышает точность)"):
+    with st.expander("Дополнительные сведения, если известны на старте"):
         analyst = st.selectbox("Аналитик", [""] + ch["Аналитик ини / исполнитель задачи"])
         customer = st.selectbox("Заказчик", [""] + ch["Заказчик"])
 
-if st.button("Рассчитать", type="primary", disabled=not summary):
+if st.button("Рассчитать", type="primary", disabled=not (summary.strip() and teams and systems)):
     df = build_row(summary, concept_text, concept_stats, lead_team, teams, systems, stream, analyst, customer)
     res = predict_frame(bundle, df).iloc[0]
     h, d = res["Трудозатраты, ч (прогноз)"], res["Lead time, дни (прогноз)"]
     size = res["Размер (прогноз)"]
     c1, c2, c3 = st.columns(3)
-    c1.metric("Трудозатраты", f"{h:.0f} ч", help="Медианный прогноз суммарно по всем ИТ-командам")
-    c1.caption(f"80% интервал: {res['Трудозатраты, ч (P10)']:.0f}–{res['Трудозатраты, ч (P90)']:.0f} ч")
-    c2.metric("Lead time", f"{d:.0f} дн.")
-    c2.caption(f"80% интервал: {res['Lead time, дни (P10)']:.0f}–{res['Lead time, дни (P90)']:.0f} дн.")
+    c1.metric("Трудозатраты", f"{h:.1f} ч", help="Точечный прогноз суммарно по всем ИТ-командам")
+    c1.caption(f"Границы P10-P90: {res['Трудозатраты, ч (P10)']:.0f}–{res['Трудозатраты, ч (P90)']:.0f} ч")
+    c2.metric("Lead time", f"{d:.1f} дн.")
+    c2.caption(f"Границы P10-P90: {res['Lead time, дни (P10)']:.0f}–{res['Lead time, дни (P90)']:.0f} дн.")
     c3.metric("Размер", size, help=SIZE_HINT[size])
     sizes_in_interval = sorted(set(hours_to_size([res['Трудозатраты, ч (P10)'], h, res['Трудозатраты, ч (P90)']])),
                                key=SIZE_LABELS.index)
@@ -93,7 +99,7 @@ if st.button("Рассчитать", type="primary", disabled=not summary):
     if size == "extreme L":
         st.warning("Extreme L: плановый срок по регламенту не считается, прогноз Lead time — справочно.")
     if not concept_text:
-        st.info("Без текста концепции модель опирается только на название и состав команд/систем — точность ниже.")
+        st.info("Без текста концепции модель опирается только на название и состав команд/систем — учитывайте неполноту описания.")
 
     st.subheader("Похожие прошлые инициативы")
     ref = bundle["reference"].set_index("Key")
@@ -104,5 +110,5 @@ if st.button("Рассчитать", type="primary", disabled=not summary):
 
 st.divider()
 st.markdown("**Как пользоваться.** Заполните поля со звёздочкой, по возможности приложите концепцию. "
-            "Интервал показывает, где с вероятностью ~80% окажется факт. Для пакетного прогноза используйте "
+            "На исторической проверке покрытие исходных границ составило около 69% по часам и 71% по дням. Для пакетного прогноза используйте "
             "`python src/predict.py --input file.xlsx`.")
