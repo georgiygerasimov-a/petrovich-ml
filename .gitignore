@@ -9,10 +9,13 @@ reports/cv_oof_predictions.csv
 /data/
 /models/
 /predictions/
-/notebooks/
+/notebooks/*
+!/notebooks/Практикум_модель.ipynb
 /reports/
 .venv/
 *.xls
 *.xlsx
 *.joblib
 *.docx
+.idea/
+.env
